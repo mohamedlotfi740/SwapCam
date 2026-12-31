@@ -208,6 +208,12 @@ fun SettingsScreen(viewModel: MainViewModel) {
                             selected = uiState.micHookMode == "video_sync",
                             onClick = { viewModel.setMicHookMode("video_sync") }
                     )
+                    MicModeOption(
+                            title = stringResource(R.string.mic_mode_video_mix),
+                            description = stringResource(R.string.mic_mode_video_mix_desc),
+                            selected = uiState.micHookMode == "video_mix",
+                            onClick = { viewModel.setMicHookMode("video_mix") }
+                    )
                 }
             }
 

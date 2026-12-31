@@ -37,6 +37,7 @@
     <string name="status_value_sequential_play">顺序播放</string>
     <string name="status_value_mic_mute">静音</string>
     <string name="status_value_mic_replace">音频替换</string>
+    <string name="status_value_mic_mix">视频和麦克风</string>
     <string name="status_value_mic_sync">视频同步</string>
     <string name="status_value_all_apps">全部应用</string>
 
@@ -65,6 +66,8 @@
     <string name="mic_mode_mute_desc">输出静音数据，目标无法听到任何声音</string>
     <string name="mic_mode_replace">音频替换</string>
     <string name="mic_mode_replace_desc">注入自定义音频文件（放置 Mic.mp3 到 DCIM/Camera1/）</string>
+    <string name="mic_mode_video_mix">视频和麦克风</string>
+    <string name="mic_mode_video_mix_desc">将本地视频的音频与实时麦克风混合</string>
     <string name="mic_mode_video_sync">视频同步</string>
     <string name="mic_mode_video_sync_desc">播放当前替换视频的原声音轨</string>
     <string name="settings_random_play">随机播放</string>

@@ -160,8 +160,17 @@ public class MicrophoneHandler implements ICameraHandler {
      * 检查是否为视频同步模式，并确保视频音轨数据已加载。
      * 如果数据尚未就绪，触发异步加载并返回 false。
      */
+    static boolean isVideoMode(String mode) {
+        return ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)
+                || ConfigManager.MIC_MODE_VIDEO_MIX.equals(mode);
+    }
+
+    static boolean isVideoMixMode() {
+        return ConfigManager.MIC_MODE_VIDEO_MIX.equals(getMicHookMode());
+    }
+
     private static boolean isVideoSyncMode() {
-        if (!ConfigManager.MIC_MODE_VIDEO_SYNC.equals(getMicHookMode())) {
+        if (!isVideoMode(getMicHookMode())) {
             return false;
         }
         // Provider-backed local files have no public pathname. Resolve an identity
@@ -189,7 +198,7 @@ public class MicrophoneHandler implements ICameraHandler {
         if (ConfigManager.MIC_MODE_REPLACE.equals(mode)) {
             return AudioDataProvider.getAudioFilePath();
         }
-        if (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)) {
+        if (isVideoMode(mode)) {
             return AudioDataProvider.getLocalVideoAudioSource();
         }
         return null;
@@ -402,6 +411,12 @@ public class MicrophoneHandler implements ICameraHandler {
 
         logReadCall(result, methodTag);
 
+        if (isVideoMixMode()) {
+            if (p.audioFormat == AudioFormat.ENCODING_PCM_16BIT && isVideoSyncMode())
+                AudioDataProvider.mixBytesAtPosition(buffer, offset, result, p.sampleRate,
+                        p.channelCount, getVideoPlaybackPositionMs());
+            return;
+        }
         if (isVideoSyncMode()) {
             long posMs = getVideoPlaybackPositionMs();
             AudioDataProvider.fillBytesAtPosition(buffer, offset, result,
@@ -426,6 +441,12 @@ public class MicrophoneHandler implements ICameraHandler {
 
         logReadCall(result, methodTag);
 
+        if (isVideoMixMode()) {
+            if (isVideoSyncMode())
+                AudioDataProvider.mixShortsAtPosition(buffer, offset, result, p.sampleRate,
+                        p.channelCount, getVideoPlaybackPositionMs());
+            return;
+        }
         if (isVideoSyncMode()) {
             long posMs = getVideoPlaybackPositionMs();
             AudioDataProvider.fillShortsAtPosition(buffer, offset, result,
@@ -667,6 +688,13 @@ public class MicrophoneHandler implements ICameraHandler {
 
         logReadCall(result, methodTag);
 
+        if (isVideoMixMode()) {
+            if ((p.audioFormat == AudioFormat.ENCODING_PCM_16BIT
+                    || p.audioFormat == AudioFormat.ENCODING_PCM_FLOAT) && isVideoSyncMode())
+                AudioDataProvider.mixByteBufferAtPosition(output, result, p.sampleRate, p.channelCount,
+                        getVideoPlaybackPositionMs(), p.audioFormat == AudioFormat.ENCODING_PCM_FLOAT);
+            return;
+        }
         if (isVideoSyncMode()) {
             long posMs = getVideoPlaybackPositionMs();
             AudioDataProvider.fillByteBufferAtPosition(output, result,
@@ -691,6 +719,12 @@ public class MicrophoneHandler implements ICameraHandler {
 
         logReadCall(result, methodTag);
 
+        if (isVideoMixMode()) {
+            if (isVideoSyncMode())
+                AudioDataProvider.mixFloatsAtPosition(buffer, offset, result, p.sampleRate,
+                        p.channelCount, getVideoPlaybackPositionMs());
+            return;
+        }
         if (isVideoSyncMode()) {
             long posMs = getVideoPlaybackPositionMs();
             AudioDataProvider.fillFloatsAtPosition(buffer, offset, result,

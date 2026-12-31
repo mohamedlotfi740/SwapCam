@@ -669,6 +669,69 @@ public class AudioDataProvider {
         }
     }
 
+    /** Mix the decoded video over the original microphone buffer; never clear it on a miss. */
+    public static int mixBytesAtPosition(byte[] mic, int offset, int size,
+            int rate, int channels, long positionMs) {
+        synchronized (lock) {
+            if (pcmData == null || pcmData.length == 0 || rate <= 0 || channels <= 0) return 0;
+            int samples = Math.min(size, mic.length - offset) / 2;
+            if (samples <= 0) return 0;
+            short[] clip = getConvertedSamplesAtPosition(samples, rate, channels, positionMs);
+            int count = Math.min(samples, clip.length);
+            PcmMixer.mix16le(mic, offset, clip, count);
+            return count * 2;
+        }
+    }
+
+    public static int mixShortsAtPosition(short[] mic, int offset, int size,
+            int rate, int channels, long positionMs) {
+        synchronized (lock) {
+            if (pcmData == null || pcmData.length == 0 || rate <= 0 || channels <= 0) return 0;
+            int samples = Math.min(size, mic.length - offset);
+            if (samples <= 0) return 0;
+            short[] clip = getConvertedSamplesAtPosition(samples, rate, channels, positionMs);
+            int count = Math.min(samples, clip.length);
+            for (int i = 0; i < count; i++) mic[offset + i] = PcmMixer.mix16(mic[offset + i], clip[i]);
+            return count;
+        }
+    }
+
+    public static int mixFloatsAtPosition(float[] mic, int offset, int size,
+            int rate, int channels, long positionMs) {
+        synchronized (lock) {
+            if (pcmData == null || pcmData.length == 0 || rate <= 0 || channels <= 0) return 0;
+            int samples = Math.min(size, mic.length - offset);
+            if (samples <= 0) return 0;
+            short[] clip = getConvertedSamplesAtPosition(samples, rate, channels, positionMs);
+            int count = Math.min(samples, clip.length);
+            for (int i = 0; i < count; i++) mic[offset + i] = PcmMixer.mixFloat(mic[offset + i], clip[i] / 32768f);
+            return count;
+        }
+    }
+
+    public static int mixByteBufferAtPosition(ByteBuffer mic, int size,
+            int rate, int channels, long positionMs, boolean floatPcm) {
+        synchronized (lock) {
+            if (pcmData == null || pcmData.length == 0 || rate <= 0 || channels <= 0) return 0;
+            int bytesPerSample = floatPcm ? 4 : 2;
+            int samples = Math.min(size, mic.remaining()) / bytesPerSample;
+            if (samples <= 0) return 0;
+            short[] clip = getConvertedSamplesAtPosition(samples, rate, channels, positionMs);
+            int count = Math.min(samples, clip.length);
+            ByteBuffer output = mic.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+            int offset = output.position();
+            for (int i = 0; i < count; i++) {
+                int pos = offset + i * bytesPerSample;
+                if (floatPcm) {
+                    output.putFloat(pos, PcmMixer.mixFloat(output.getFloat(pos), clip[i] / 32768f));
+                } else {
+                    output.putShort(pos, PcmMixer.mix16(output.getShort(pos), clip[i]));
+                }
+            }
+            return count * bytesPerSample;
+        }
+    }
+
     // ================================================================
     // 内部方法
     // ================================================================

@@ -3,6 +3,8 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <cstring>
+#include <vector>
+#include <cmath>
 #include <unordered_map>
 #include <mutex>
 #include "dobby.h"
@@ -129,105 +131,46 @@ static StreamInfo get_stream_info(AAudioStream* stream) {
 // Hooked: AAudioStream_read (blocking-mode recording)
 // ============================================================
 
+static void process_input_audio(void* buffer, int32_t frames, const StreamInfo& info) {
+    if (!buffer || frames <= 0 || !info.isInput || info.channelCount <= 0 || info.sampleRate <= 0) return;
+    if (info.format == AAUDIO_FORMAT_PCM_FLOAT) {
+        const int samples = frames * info.channelCount;
+        std::vector<int16_t> pcm(samples);
+        float* audio = static_cast<float*>(buffer);
+        for (int i = 0; i < samples; i++) {
+            float v = std::isfinite(audio[i]) ? audio[i] : 0.f;
+            v = v < -1.f ? -1.f : (v > 0.9999695f ? 0.9999695f : v);
+            pcm[i] = static_cast<int16_t>(v * 32768.f);
+        }
+        if (fill_fake_pcm(pcm.data(), samples * 2, info.sampleRate, info.channelCount) >= 0) {
+            for (int i = 0; i < samples; i++) audio[i] = pcm[i] / 32768.f;
+        }
+    } else if (info.format == AAUDIO_FORMAT_PCM_I16) {
+        fill_fake_pcm(buffer, frames * info.channelCount * 2, info.sampleRate, info.channelCount);
+    }
+}
+
 static aaudio_result_t hooked_AAudioStream_read(
     AAudioStream* stream, void* buffer, int32_t numFrames, int64_t timeoutNanos) {
-
     aaudio_result_t result = orig_AAudioStream_read(stream, buffer, numFrames, timeoutNanos);
-
-    if (result <= 0) return result;
-
-    // Only process input streams
-    StreamInfo info = get_stream_info(stream);
-    if (!info.isInput) return result;
-
-    int bytesPerFrame = info.channelCount;
-    if (info.format == AAUDIO_FORMAT_PCM_I16) {
-        bytesPerFrame *= 2;
-    } else if (info.format == AAUDIO_FORMAT_PCM_FLOAT) {
-        bytesPerFrame *= 4;
-    } else {
-        bytesPerFrame *= 2; // default to 16-bit
-    }
-
-    int sizeBytes = result * bytesPerFrame;
-
-    // For float format, we need a temporary int16 buffer then convert
-    if (info.format == AAUDIO_FORMAT_PCM_FLOAT) {
-        int i16Size = result * info.channelCount * 2;
-        int8_t* tempBuf = new int8_t[i16Size];
-
-        int rc = fill_fake_pcm(tempBuf, i16Size, info.sampleRate, info.channelCount);
-        if (rc >= 0) {
-            // Convert int16 → float
-            int16_t* src = reinterpret_cast<int16_t*>(tempBuf);
-            float* dst = static_cast<float*>(buffer);
-            int sampleCount = result * info.channelCount;
-            for (int i = 0; i < sampleCount; i++) {
-                dst[i] = src[i] / 32768.0f;
-            }
-        }
-        delete[] tempBuf;
-    } else {
-        // PCM_I16 — direct replacement (only if hook is enabled)
-        int rc = fill_fake_pcm(buffer, sizeBytes, info.sampleRate, info.channelCount);
-        // rc < 0 means hook disabled — leave original buffer untouched
-        (void)rc;
-    }
-
+    if (result > 0) process_input_audio(buffer, result, get_stream_info(stream));
     return result;
 }
 
-// ============================================================
-// Wrapped data callback for callback-mode recording
-// ============================================================
-
+// For input callbacks, mix before the consumer reads the samples. The callback
+// return is a CONTINUE/STOP code, not a processed frame count.
 static int32_t wrapped_data_callback(
     AAudioStream* stream, void* userData, void* audioData, int32_t numFrames) {
-
-    // Find original callback
     BuilderCallbackInfo cbInfo{};
     {
         std::lock_guard<std::mutex> lock(g_builder_mutex);
         auto it = g_stream_cb_map.find(stream);
-        if (it != g_stream_cb_map.end()) {
-            cbInfo = it->second;
-        }
+        if (it != g_stream_cb_map.end()) cbInfo = it->second;
     }
-
-    // Call original callback first
-    int32_t result = numFrames;
-    if (cbInfo.originalCallback) {
-        result = cbInfo.originalCallback(stream, cbInfo.originalUserData, audioData, numFrames);
-    }
-
-    // Only process input streams
-    StreamInfo info = get_stream_info(stream);
-    if (!info.isInput) return result;
-
-    int framesProcessed = (result > 0) ? result : numFrames;
-
-    if (info.format == AAUDIO_FORMAT_PCM_FLOAT) {
-        int i16Size = framesProcessed * info.channelCount * 2;
-        int8_t* tempBuf = new int8_t[i16Size];
-
-        int rc = fill_fake_pcm(tempBuf, i16Size, info.sampleRate, info.channelCount);
-        if (rc >= 0) {
-            int16_t* src = reinterpret_cast<int16_t*>(tempBuf);
-            float* dst = static_cast<float*>(audioData);
-            int sampleCount = framesProcessed * info.channelCount;
-            for (int i = 0; i < sampleCount; i++) {
-                dst[i] = src[i] / 32768.0f;
-            }
-        }
-        delete[] tempBuf;
-    } else {
-        int sizeBytes = framesProcessed * info.channelCount * 2;
-        int rc = fill_fake_pcm(audioData, sizeBytes, info.sampleRate, info.channelCount);
-        // rc < 0 means hook disabled — leave original buffer untouched
-        (void)rc;
-    }
-
-    return result;
+    process_input_audio(audioData, numFrames, get_stream_info(stream));
+    if (cbInfo.originalCallback)
+        return cbInfo.originalCallback(stream, cbInfo.originalUserData, audioData, numFrames);
+    return 0; // AAUDIO_CALLBACK_RESULT_CONTINUE
 }
 
 // ============================================================

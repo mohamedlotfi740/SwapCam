@@ -1,4 +1,5 @@
 #include "hook_audiorecord.h"
+#include "audio_mix.h"
 
 #include <android/log.h>
 #include <dlfcn.h>
@@ -39,7 +40,8 @@ int g_src_channels = 0;
 std::atomic<int> g_stream_rate{0};
 std::atomic<int> g_stream_channels{0};
 std::atomic<int> g_stream_format{0};  // 0 = 未知
-std::atomic<bool> g_enabled{false};
+// 0 = passthrough, 1 = replace, 2 = mix. One atomic switch prevents a transient replacement.
+std::atomic<int> g_audio_mode{0};
 std::atomic<ConvBuffer*> g_active{nullptr};
 std::atomic<bool> g_read_hooked{false};
 std::atomic<bool> g_stop_hooked{false};
@@ -164,7 +166,8 @@ ssize_t hooked_read(void* thiz, void* buffer, size_t size, bool blocking) {
     if (n <= 0 || buffer == nullptr || thiz == nullptr) {
         return n;
     }
-    if (!g_enabled.load(std::memory_order_relaxed)) {
+    const int audio_mode = g_audio_mode.load(std::memory_order_relaxed);
+    if (audio_mode == 0) {
         return n;  // 麦克风状态：原样放行，不碰缓冲区
     }
     ConvBuffer* c = g_active.load(std::memory_order_acquire);
@@ -179,9 +182,32 @@ ssize_t hooked_read(void* thiz, void* buffer, size_t size, bool blocking) {
 
     uint8_t* out = static_cast<uint8_t*>(buffer);
     size_t pos = c->pos.load(std::memory_order_relaxed);
+    const bool mix = audio_mode == 2;
     for (size_t i = 0; i < frames; ++i) {
         const size_t src = (pos + i) % c->frames;
-        memcpy(out + i * c->frame_bytes, c->data.data() + src * c->frame_bytes, c->frame_bytes);
+        uint8_t* dst = out + i * c->frame_bytes;
+        const uint8_t* clip = c->data.data() + src * c->frame_bytes;
+        if (!mix) {
+            memcpy(dst, clip, c->frame_bytes);
+        } else if (c->format == kFmtFloat) {
+            for (int ch = 0; ch < c->channels; ch++) {
+                const size_t offset = static_cast<size_t>(ch) * sizeof(float);
+                float mic, video;
+                memcpy(&mic, dst + offset, sizeof(mic));
+                memcpy(&video, clip + offset, sizeof(video));
+                float mixed = camswap::mix_float(mic, video);
+                memcpy(dst + offset, &mixed, sizeof(mixed));
+            }
+        } else {
+            for (int ch = 0; ch < c->channels; ch++) {
+                const size_t offset = static_cast<size_t>(ch) * sizeof(int16_t);
+                int16_t mic, video;
+                memcpy(&mic, dst + offset, sizeof(mic));
+                memcpy(&video, clip + offset, sizeof(video));
+                int16_t mixed = camswap::mix16(mic, video);
+                memcpy(dst + offset, &mixed, sizeof(mixed));
+            }
+        }
     }
     c->pos.store((pos + frames) % c->frames, std::memory_order_relaxed);
     return n;
@@ -284,13 +310,13 @@ void audiorecord_note_stream_format(int sample_rate, int channels, int java_enco
 }
 
 void audiorecord_set_inject_enabled(bool enabled) {
-    g_enabled.store(enabled, std::memory_order_relaxed);
+    g_audio_mode.store(enabled ? 1 : 0, std::memory_order_relaxed);
     LOGI("inject enabled=%d", enabled ? 1 : 0);
 }
 
 bool audiorecord_hook_active() {
     return g_read_hooked.load(std::memory_order_relaxed) &&
-           g_enabled.load(std::memory_order_relaxed) &&
+           g_audio_mode.load(std::memory_order_relaxed) != 0 &&
            g_active.load(std::memory_order_acquire) != nullptr;
 }
 
@@ -336,6 +362,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_io_github_zensu357_camswap_NativeAudioHook_nativeSetInjectEnabled(
         JNIEnv*, jclass, jboolean enabled) {
     audiorecord_set_inject_enabled(enabled == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_io_github_zensu357_camswap_NativeAudioHook_nativeSetAudioMode(JNIEnv*, jclass, jint mode) {
+    g_audio_mode.store(mode == 2 ? 2 : (mode == 1 ? 1 : 0), std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

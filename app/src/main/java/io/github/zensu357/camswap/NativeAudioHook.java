@@ -25,7 +25,7 @@ public class NativeAudioHook {
     private static native void nativeClearPcm();
     /** Real AudioRecord format, so native can convert before the audio thread ever reads. */
     private static native void nativeNoteStreamFormat(int sampleRate, int channels, int javaEncoding);
-    private static native void nativeSetInjectEnabled(boolean enabled);
+    private static native void nativeSetAudioMode(int mode);
     private static native boolean nativeAudioRecordHookActive();
 
     /** The module's own package, the only place this library is shipped. */
@@ -260,7 +260,7 @@ public class NativeAudioHook {
             final String mode = MicrophoneHandler.getMicHookModeStatic();
             on = MicrophoneHandler.isMicHookEnabledStatic()
                     && (ConfigManager.MIC_MODE_REPLACE.equals(mode)
-                            || (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)
+                            || (MicrophoneHandler.isVideoMode(mode)
                                     && AudioDataProvider.getLocalVideoAudioSource() != null));
         } catch (Throwable t) {
             LogUtil.log(TAG + " gate read failed: " + t);
@@ -270,7 +270,7 @@ public class NativeAudioHook {
             return;
         }
         try {
-            nativeSetInjectEnabled(on);
+            nativeSetAudioMode(!on ? 0 : (MicrophoneHandler.isVideoMixMode() ? 2 : 1));
         } catch (Throwable t) {
             LogUtil.log(TAG + " setInjectEnabled failed: " + t);
         }
@@ -313,7 +313,15 @@ public class NativeAudioHook {
 
             String mode = MicrophoneHandler.getMicHookModeStatic();
 
-            if (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)) {
+            if (ConfigManager.MIC_MODE_VIDEO_MIX.equals(mode)) {
+                if (!MicrophoneHandler.isVideoSyncReadyStatic()) {
+                    MicrophoneHandler.preloadAudioAsyncStatic();
+                    return -1; // keep the microphone until video PCM is ready
+                }
+                int mixed = AudioDataProvider.mixBytesAtPosition(buffer, 0, size, sampleRate, channels,
+                        MicrophoneHandler.getVideoPlaybackPositionMsStatic());
+                return mixed > 0 ? mixed : -1;
+            } else if (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)) {
                 // 方案 C: 视频同步
                 long posMs = MicrophoneHandler.getVideoPlaybackPositionMsStatic();
 
@@ -346,7 +354,8 @@ public class NativeAudioHook {
 
         } catch (Throwable t) {
             LogUtil.log(TAG + " fillNativeBuffer error: " + t);
-            // 出错时填充静音，避免噪音
+            // A mix failure must not mute the microphone.
+            if (MicrophoneHandler.isVideoMixMode()) return -1;
             java.util.Arrays.fill(buffer, 0, size, (byte) 0);
             return size;
         }

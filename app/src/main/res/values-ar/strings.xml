@@ -36,6 +36,7 @@
     <string name="status_value_sequential_play">تشغيل بالترتيب</string>
     <string name="status_value_mic_mute">كتم</string>
     <string name="status_value_mic_replace">استبدال الصوت</string>
+    <string name="status_value_mic_mix">صوت الفيديو والمايك</string>
     <string name="status_value_mic_sync">تزامن مع الفيديو</string>
     <string name="status_value_all_apps">كل التطبيقات</string>
 
@@ -64,6 +65,8 @@
     <string name="mic_mode_mute_desc">يخرج صوت فاضي، مفيش حاجة تتسمع</string>
     <string name="mic_mode_replace">استبدال الصوت</string>
     <string name="mic_mode_replace_desc">يشغّل ملف صوت تختاره (حط Mic.mp3 في DCIM/Camera1/)</string>
+    <string name="mic_mode_video_mix">صوت الفيديو والمايك</string>
+    <string name="mic_mode_video_mix_desc">يمزج صوت الفيديو المحلي مع صوت المايك في نفس الوقت</string>
     <string name="mic_mode_video_sync">تزامن مع الفيديو</string>
     <string name="mic_mode_video_sync_desc">يشغّل صوت الفيديو الحالي</string>
     <string name="settings_random_play">تشغيل عشوائي</string>

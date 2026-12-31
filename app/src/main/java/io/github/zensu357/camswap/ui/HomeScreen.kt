@@ -328,6 +328,7 @@ fun StatusCard(
                             stringResource(R.string.status_value_mic_replace) + " ($audioName)"
                         }
                         "video_sync" -> stringResource(R.string.status_value_mic_sync)
+                        "video_mix" -> stringResource(R.string.status_value_mic_mix)
                         else -> stringResource(R.string.status_value_off)
                     }
                 }

@@ -37,6 +37,7 @@
     <string name="status_value_sequential_play">Sequential Play</string>
     <string name="status_value_mic_mute">Mute</string>
     <string name="status_value_mic_replace">Audio Replace</string>
+    <string name="status_value_mic_mix">Video + microphone</string>
     <string name="status_value_mic_sync">Video Sync</string>
     <string name="status_value_all_apps">All Apps</string>
 
@@ -65,6 +66,8 @@
     <string name="mic_mode_mute_desc">Output silent data, no sound heard</string>
     <string name="mic_mode_replace">Audio Replace</string>
     <string name="mic_mode_replace_desc">Inject custom audio file (Put Mic.mp3 in DCIM/Camera1/)</string>
+    <string name="mic_mode_video_mix">Video + microphone</string>
+    <string name="mic_mode_video_mix_desc">Mix the local video audio with your live microphone</string>
     <string name="mic_mode_video_sync">Video Sync</string>
     <string name="mic_mode_video_sync_desc">Play audio track of current video</string>
     <string name="settings_random_play">Random Play</string>

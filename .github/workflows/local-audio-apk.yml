@@ -1,4 +1,4 @@
-name: Build local-audio APK
+name: Build video + microphone APK
 
 on:
   workflow_dispatch:
@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/local-audio-apk.yml'
+      - 'app/src/main/**'
+      - 'tests/audio-mix/**'
 
 permissions:
   contents: read
@@ -20,6 +22,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test Java and native mixer
+        run: bash tests/audio-mix/run.sh
       - name: Install Android SDK and native build tools
         shell: bash
         run: |
@@ -48,12 +52,12 @@ jobs:
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*universal*release*.apk' -print -quit)
           test -n "$APK"
           mkdir -p dist
-          cp "$APK" dist/SwapCam-Local-Audio.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs dist/SwapCam-Local-Audio.apk
-          sha256sum dist/SwapCam-Local-Audio.apk
+          cp "$APK" dist/SwapCam-Video-Mic.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs dist/SwapCam-Video-Mic.apk
+          sha256sum dist/SwapCam-Video-Mic.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: SwapCam-Local-Audio
-          path: dist/SwapCam-Local-Audio.apk
+          name: SwapCam-Video-Mic
+          path: dist/SwapCam-Video-Mic.apk
           if-no-files-found: error
           retention-days: 30

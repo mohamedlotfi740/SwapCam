@@ -111,6 +111,13 @@ int fill_fake_pcm(void* buffer, int sizeBytes, int sampleRate, int channels) {
         return -1;
     }
 
+    env->SetByteArrayRegion(jbuf, 0, sizeBytes, static_cast<const jbyte*>(buffer));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(jbuf);
+        return -1;
+    }
+
     jint result = env->CallStaticIntMethod(g_hook_class, g_fill_method,
                                            jbuf, sizeBytes, sampleRate, channels);
 
@@ -128,7 +135,7 @@ int fill_fake_pcm(void* buffer, int sizeBytes, int sampleRate, int channels) {
     }
 
     // Copy Java byte[] back to native buffer
-    env->GetByteArrayRegion(jbuf, 0, sizeBytes, static_cast<jbyte*>(buffer));
+    env->GetByteArrayRegion(jbuf, 0, result < sizeBytes ? result : sizeBytes, static_cast<jbyte*>(buffer));
     env->DeleteLocalRef(jbuf);
 
     return sizeBytes;
