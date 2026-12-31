@@ -260,7 +260,8 @@ public class NativeAudioHook {
             final String mode = MicrophoneHandler.getMicHookModeStatic();
             on = MicrophoneHandler.isMicHookEnabledStatic()
                     && (ConfigManager.MIC_MODE_REPLACE.equals(mode)
-                            || ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode));
+                            || (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)
+                                    && AudioDataProvider.getLocalVideoAudioSource() != null));
         } catch (Throwable t) {
             LogUtil.log(TAG + " gate read failed: " + t);
         }
@@ -316,7 +317,7 @@ public class NativeAudioHook {
                 // 方案 C: 视频同步
                 long posMs = MicrophoneHandler.getVideoPlaybackPositionMsStatic();
 
-                if (!AudioDataProvider.isReady()) {
+                if (!MicrophoneHandler.isVideoSyncReadyStatic()) {
                     MicrophoneHandler.preloadAudioAsyncStatic();
                     // 数据未就绪，填充静音
                     java.util.Arrays.fill(buffer, 0, size, (byte) 0);
@@ -328,7 +329,7 @@ public class NativeAudioHook {
 
             } else if (ConfigManager.MIC_MODE_REPLACE.equals(mode)) {
                 // 方案 B: 替换模式
-                if (!AudioDataProvider.isReady()) {
+                if (!MicrophoneHandler.isReplaceReadyStatic()) {
                     MicrophoneHandler.preloadAudioAsyncStatic();
                     java.util.Arrays.fill(buffer, 0, size, (byte) 0);
                     return size;

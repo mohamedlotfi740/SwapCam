@@ -12,6 +12,8 @@ import java.nio.ShortBuffer;
 import java.util.Arrays;
 
 import io.github.zensu357.camswap.NativeAudioHook;
+import io.github.zensu357.camswap.ConfigManager;
+import java.util.function.BooleanSupplier;
 
 /**
  * 音频数据提供器 —— 解码本地音频文件为 PCM 数据并提供给 MicrophoneHandler。
@@ -30,7 +32,7 @@ public class AudioDataProvider {
     private static final String TAG = "【CS】[AudioData]";
 
     // 解码后的 PCM 16-bit 数据（原始格式）
-    private static short[] pcmData = null;
+    private static volatile short[] pcmData = null;
     private static int pcmSampleRate = 0;
     private static int pcmChannels = 0;
 
@@ -41,13 +43,25 @@ public class AudioDataProvider {
     private static long audioDurationMs = 0;
 
     // 当前加载的文件路径
-    private static String currentFilePath = null;
+    private static volatile String currentFilePath = null;
 
     // 同步锁
     private static final Object lock = new Object();
+    private static final Object decodeLock = new Object();
 
     // 默认音频文件名
     public static final String DEFAULT_AUDIO_NAME = "Mic.mp3";
+
+    /** Local video audio must use the same descriptor as the video player.
+     * getCurrentVideoPath() intentionally returns null for provider-backed files.
+     */
+    public static String getLocalVideoAudioSource() {
+        if (VideoManager.isStreamMode()) return null;
+        ConfigManager config = VideoManager.getConfig();
+        return LocalVideoAudioSource.key(
+                config.getString(ConfigManager.KEY_SELECTED_VIDEO, null),
+                config.getBoolean(ConfigManager.KEY_FORCE_PRIVATE_DIR, false));
+    }
 
     /**
      * 获取音频文件路径。
@@ -168,18 +182,25 @@ public class AudioDataProvider {
      * @return true 如果数据可用
      */
     public static boolean loadAudioFile(String filePath) {
+        return loadAudioFile(filePath, () -> true);
+    }
+
+    public static boolean loadAudioFile(String filePath, BooleanSupplier stillSelected) {
         if (filePath == null || filePath.isEmpty()) {
             LogUtil.log(TAG + " 无音频文件路径");
             return false;
         }
 
-        synchronized (lock) {
-            // 已加载同一文件
-            if (filePath.equals(currentFilePath) && pcmData != null) {
+        // The slow decoder must not hold the playback-data lock while decoding.
+        synchronized (decodeLock) {
+            if (filePath.equals(currentFilePath) && isReady()) {
                 return true;
             }
+            if (!stillSelected.getAsBoolean()) return false;
+            release();
 
-            boolean isVirtualPath = "/proc/self/cmdline".equals(filePath);
+            boolean isVirtualPath = LocalVideoAudioSource.isVideoKey(filePath)
+                    || "/proc/self/cmdline".equals(filePath);
             File file = new File(filePath);
             if (!isVirtualPath && !file.exists()) {
                 LogUtil.log(TAG + " 音频文件不存在: " + filePath);
@@ -227,12 +248,14 @@ public class AudioDataProvider {
                 extractor.selectTrack(audioTrack);
                 MediaFormat format = extractor.getTrackFormat(audioTrack);
                 String mime = format.getString(MediaFormat.KEY_MIME);
-                pcmSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
-                pcmChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                int decodedRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                int decodedChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                if (decodedRate <= 0 || decodedChannels <= 0) return false;
+                format.setInteger(MediaFormat.KEY_PCM_ENCODING, android.media.AudioFormat.ENCODING_PCM_16BIT);
 
                 LogUtil.log(TAG + " 音频格式: mime=" + mime
-                        + " sampleRate=" + pcmSampleRate
-                        + " channels=" + pcmChannels);
+                        + " sampleRate=" + decodedRate
+                        + " channels=" + decodedChannels);
 
                 // 创建解码器
                 codec = MediaCodec.createDecoderByType(mime);
@@ -276,7 +299,17 @@ public class AudioDataProvider {
 
                     // 读取输出数据
                     int outputIndex = codec.dequeueOutputBuffer(bufferInfo, timeoutUs);
-                    if (outputIndex >= 0) {
+                    if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat outputFormat = codec.getOutputFormat();
+                        decodedRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        decodedChannels = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        if (outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                                && outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                                != android.media.AudioFormat.ENCODING_PCM_16BIT) {
+                            LogUtil.log(TAG + " Unsupported decoder PCM encoding");
+                            return false;
+                        }
+                    } else if (outputIndex >= 0) {
                         ByteBuffer outputBuffer;
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                             outputBuffer = codec.getOutputBuffer(outputIndex);
@@ -313,27 +346,35 @@ public class AudioDataProvider {
                     }
                 }
 
-                // 裁剪到实际大小
-                pcmData = Arrays.copyOf(tempBuffer, totalSamples);
-                playbackPosition = 0;
-                currentFilePath = filePath;
-
-                // 计算音频时长
-                int frameCount = totalSamples / pcmChannels;
-                audioDurationMs = (long) frameCount * 1000 / pcmSampleRate;
-
-                LogUtil.log(TAG + " 解码完成: " + totalSamples + " samples ("
-                        + (audioDurationMs / 1000) + "s, " + audioDurationMs + "ms)");
-
-                // 交给 native 侧预转换一次；音频线程之后只做 memcpy。
-                pushPcmToNative(pcmData, pcmSampleRate, pcmChannels);
-
+                // Publish only a successfully decoded, still selected source.
+                if (totalSamples <= 0 || decodedRate <= 0 || decodedChannels <= 0
+                        || !stillSelected.getAsBoolean()) return false;
+                short[] decoded = Arrays.copyOf(tempBuffer, totalSamples);
+                long duration = (long) (totalSamples / decodedChannels) * 1000 / decodedRate;
+                synchronized (lock) {
+                    pcmSampleRate = decodedRate;
+                    pcmChannels = decodedChannels;
+                    playbackPosition = 0;
+                    lastSyncPositionMs = -1;
+                    accumulatedFrameOffset = 0;
+                    audioDurationMs = duration;
+                    currentFilePath = filePath;
+                    pcmData = decoded;
+                }
+                LogUtil.log(TAG + " Local audio decoded: " + totalSamples + " samples, "
+                        + duration + " ms");
+                // Already on the decoder worker. Avoid an unordered extra push thread.
+                if (stillSelected.getAsBoolean()) {
+                    NativeAudioHook.setPcm(decoded, decodedRate, decodedChannels);
+                } else {
+                    release();
+                    return false;
+                }
                 return true;
 
             } catch (Exception e) {
                 LogUtil.log(TAG + " 解码失败: " + e);
-                pcmData = null;
-                currentFilePath = null;
+                release();
                 return false;
             } finally {
                 try {
@@ -360,37 +401,31 @@ public class AudioDataProvider {
     }
 
     /**
-     * 把整段 PCM 交给 native hook，在后台线程做一次重采样/声道转换，
-     * 避免占用解码锁，也避免音频线程上出现 JNI 和分配。
-     */
-    private static void pushPcmToNative(final short[] pcm, final int sampleRate, final int channels) {
-        if (pcm == null || pcm.length == 0 || sampleRate <= 0 || channels <= 0) {
-            return;
-        }
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                NativeAudioHook.setPcm(pcm, sampleRate, channels);
-            }
-        }, "CS-PcmPush").start();
-    }
-
-    /**
      * 检查音频数据是否已就绪
      */
     public static boolean isReady() {
-        synchronized (lock) {
-            return pcmData != null && pcmData.length > 0;
-        }
+        short[] snapshot = pcmData;
+        return snapshot != null && snapshot.length > 0;
     }
 
     /**
      * 获取当前已加载的音频文件路径
      */
     public static String getCurrentFilePath() {
+        return currentFilePath;
+    }
+
+    /** Native initialization can race with audio preloading. Republish a ready clip once. */
+    public static void republishNativePcm(String expectedSource) {
+        short[] snapshot;
+        int rate, channels;
         synchronized (lock) {
-            return currentFilePath;
+            if (expectedSource == null || !expectedSource.equals(currentFilePath) || pcmData == null) return;
+            snapshot = pcmData;
+            rate = pcmSampleRate;
+            channels = pcmChannels;
         }
+        NativeAudioHook.setPcm(snapshot, rate, channels);
     }
 
     /**
@@ -410,6 +445,8 @@ public class AudioDataProvider {
             pcmData = null;
             currentFilePath = null;
             playbackPosition = 0;
+            lastSyncPositionMs = -1;
+            accumulatedFrameOffset = 0;
             audioDurationMs = 0;
         }
         NativeAudioHook.clearPcm();

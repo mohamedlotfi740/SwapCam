@@ -135,6 +135,8 @@ public class HookMain {
                 public void onMediaSourceChanged() {
                     playerManager.restartAll();
                     camera2Hook.restartYuvDecoderForSourceChange();
+                    NativeAudioHook.syncGate();
+                    MicrophoneHandler.refreshAudioSource();
                 }
 
                 @Override
@@ -147,6 +149,7 @@ public class HookMain {
                 public void onAudioStateChanged(boolean playVideoSound) {
                     playerManager.applyAudioVolume(playVideoSound);
                     NativeAudioHook.syncGate();
+                    MicrophoneHandler.refreshAudioSource();
                 }
             });
             configWatcher.init(context);
@@ -156,6 +159,7 @@ public class HookMain {
     private static void switchVideo(boolean next) {
         if (VideoManager.switchVideo(next)) {
             playerManager.restartAll();
+            MicrophoneHandler.refreshAudioSource();
         }
     }
 
@@ -246,6 +250,7 @@ public class HookMain {
                                 initContentObserver(toast_content);
                                 NativeAudioHook.init();
                                 PermissionHelper.checkAndSetupPaths(toast_content, packageName);
+                                MicrophoneHandler.onNativeAudioReady();
                                 LogUtil.log("【CS】后台预热完成：配置与视频路径已就绪 (" + packageName + ")");
                             } catch (Throwable t) {
                                 LogUtil.log("【CS】后台预热异常: " + t);

@@ -15,6 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import android.os.SystemClock;
 
 import io.github.libxposed.api.XposedInterface;
 import io.github.zensu357.camswap.api101.Api101Runtime;
@@ -50,6 +52,9 @@ public class MicrophoneHandler implements ICameraHandler {
 
     // 异步加载标记：使用 AtomicBoolean 防止竞态条件导致重复提交加载任务
     private static final AtomicBoolean asyncLoadingInProgress = new AtomicBoolean(false);
+    private static final AtomicReference<String> pendingAudioSource = new AtomicReference<>();
+    private static volatile String failedAudioSource;
+    private static volatile long failedAudioAtMs;
 
     /**
      * 存储每个 AudioRecord 实例的构造参数
@@ -159,13 +164,9 @@ public class MicrophoneHandler implements ICameraHandler {
         if (!ConfigManager.MIC_MODE_VIDEO_SYNC.equals(getMicHookMode())) {
             return false;
         }
-        // Stream mode: video_sync is not supported (no local FD to extract audio).
-        // Degrade to mute and log.
-        if (VideoManager.isStreamMode()) {
-            LogUtil.log("【CS】流模式下 video_sync 不可用，自动降级为静音");
-            return false;
-        }
-        String videoPath = VideoManager.getCurrentVideoPath();
+        // Provider-backed local files have no public pathname. Resolve an identity
+        // for the selected video; AudioDataProvider opens its real file descriptor.
+        String videoPath = AudioDataProvider.getLocalVideoAudioSource();
         if (videoPath == null)
             return false;
 
@@ -182,18 +183,37 @@ public class MicrophoneHandler implements ICameraHandler {
     /**
      * 异步预加载音频数据（根据当前模式决定加载什么文件）
      */
-    private static void preloadAudioAsync() {
-        if (!isMicHookEnabled())
-            return;
+    private static String desiredAudioSource() {
+        if (!isMicHookEnabled()) return null;
         String mode = getMicHookMode();
-        String pathToLoad = null;
         if (ConfigManager.MIC_MODE_REPLACE.equals(mode)) {
-            pathToLoad = AudioDataProvider.getAudioFilePath();
-        } else if (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)) {
-            pathToLoad = VideoManager.getCurrentVideoPath();
+            return AudioDataProvider.getAudioFilePath();
         }
-        if (pathToLoad != null) {
-            preloadAudioFileAsync(pathToLoad);
+        if (ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode)) {
+            return AudioDataProvider.getLocalVideoAudioSource();
+        }
+        return null;
+    }
+
+    private static void preloadAudioAsync() {
+        String source = desiredAudioSource();
+        if (source != null) preloadAudioFileAsync(source);
+    }
+
+    static void onNativeAudioReady() {
+        String source = desiredAudioSource();
+        AudioDataProvider.republishNativePcm(source);
+        refreshAudioSource();
+    }
+
+    /** Configuration changes must prime the native path too, even if a call is already open. */
+    static void refreshAudioSource() {
+        String source = desiredAudioSource();
+        if (source != null) {
+            if (!source.equals(AudioDataProvider.getCurrentFilePath())) {
+                AudioDataProvider.release();
+            }
+            preloadAudioFileAsync(source);
         }
     }
 
@@ -202,30 +222,46 @@ public class MicrophoneHandler implements ICameraHandler {
      * 使用 asyncLoadingInProgress 标记防止重复提交。
      */
     private static void preloadAudioFileAsync(final String filePath) {
-        if (filePath == null)
-            return;
-        // 已经加载了同一文件，无需重复
-        if (filePath.equals(AudioDataProvider.getCurrentFilePath()) && AudioDataProvider.isReady()) {
-            return;
-        }
-        if (!asyncLoadingInProgress.compareAndSet(false, true))
-            return;
+        if (filePath == null) return;
+        if (filePath.equals(AudioDataProvider.getCurrentFilePath()) && AudioDataProvider.isReady()) return;
+        // A clip with no audio track must not trigger a new full decode on every read.
+        if (filePath.equals(failedAudioSource) && SystemClock.elapsedRealtime() - failedAudioAtMs < 5000) return;
+        pendingAudioSource.set(filePath);
+        startAudioWorker();
+    }
 
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    LogUtil.log(TAG + " 异步加载音频: " + filePath);
-                    AudioDataProvider.loadAudioFile(filePath);
-                    durationWarningShown.set(false);
-                    checkDurationMismatch();
-                    LogUtil.log(TAG + " 异步加载完成: " + filePath
-                            + " ready=" + AudioDataProvider.isReady());
-                } catch (Exception e) {
-                    LogUtil.log(TAG + " 异步加载失败: " + e);
-                } finally {
-                    asyncLoadingInProgress.set(false);
+    private static void startAudioWorker() {
+        if (!asyncLoadingInProgress.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                String queued;
+                while ((queued = pendingAudioSource.getAndSet(null)) != null) {
+                    final String source = queued;
+                    if (!source.equals(desiredAudioSource())) continue;
+                    if (source.equals(AudioDataProvider.getCurrentFilePath()) && AudioDataProvider.isReady()) continue;
+                    if (source.equals(failedAudioSource) && SystemClock.elapsedRealtime() - failedAudioAtMs < 5000) continue;
+                    try {
+                        LogUtil.log(TAG + " Loading local audio source: " + source);
+                        boolean ready = AudioDataProvider.loadAudioFile(source,
+                                () -> source.equals(desiredAudioSource()));
+                        if (ready) {
+                            durationWarningShown.set(false);
+                            checkDurationMismatch();
+                        } else {
+                            failedAudioSource = source;
+                            failedAudioAtMs = SystemClock.elapsedRealtime();
+                        }
+                        LogUtil.log(TAG + " Local audio ready=" + ready);
+                    } catch (Exception e) {
+                        failedAudioSource = source;
+                        failedAudioAtMs = SystemClock.elapsedRealtime();
+                        LogUtil.log(TAG + " Audio load failed: " + e);
+                    }
                 }
+            } finally {
+                asyncLoadingInProgress.set(false);
+                // A video selection may have arrived just as the previous task finished.
+                if (pendingAudioSource.get() != null) startAudioWorker();
             }
         }, "CS-AudioPreload").start();
     }
@@ -344,6 +380,14 @@ public class MicrophoneHandler implements ICameraHandler {
 
     static void preloadAudioAsyncStatic() {
         preloadAudioAsync();
+    }
+
+    static boolean isVideoSyncReadyStatic() {
+        return isVideoSyncMode();
+    }
+
+    static boolean isReplaceReadyStatic() {
+        return isReplaceMode();
     }
 
     private static void replaceByteArrayResult(Object audioRecord, byte[] buffer, int offset, int result,
@@ -615,27 +659,23 @@ public class MicrophoneHandler implements ICameraHandler {
         if (NativeAudioHook.isNativeRecordPathActive()) {
             return; // libaudioclient hook already substituted this buffer
         }
-        int pos = buffer.position();
+        ByteBuffer output = buffer.duplicate();
+        output.clear();
+        output.limit(Math.min(result, output.capacity()));
+        result = output.remaining();
         AudioRecordParams p = getParams(audioRecord);
 
         logReadCall(result, methodTag);
 
         if (isVideoSyncMode()) {
             long posMs = getVideoPlaybackPositionMs();
-            buffer.position(pos - result);
-            AudioDataProvider.fillByteBufferAtPosition(buffer, result,
+            AudioDataProvider.fillByteBufferAtPosition(output, result,
                     p.sampleRate, p.channelCount, posMs);
-            buffer.position(pos);
         } else if (isReplaceMode()) {
-            buffer.position(pos - result);
-            AudioDataProvider.fillByteBuffer(buffer, result,
+            AudioDataProvider.fillByteBuffer(output, result,
                     p.sampleRate, p.channelCount);
-            buffer.position(pos);
         } else {
-            byte[] zeros = new byte[result];
-            buffer.position(pos - result);
-            buffer.put(zeros);
-            buffer.position(pos);
+            while (output.hasRemaining()) output.put((byte) 0);
         }
     }
 
