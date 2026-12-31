@@ -136,7 +136,7 @@ public final class MediaPlayerManager {
             c2_player_1 = recreatePlayer(c2_player_1);
             GLVideoRenderer[] r = { c2_renderer_1 };
             SurfaceRelay[] rr = { c2_relay_1 };
-            setupMediaPlayer(c2_player_1, r, rr, previewSurface1, "c2_preview_1", playSound);
+            setupMediaPlayer(c2_player_1, r, rr, previewSurface1, "c2_preview_1", playSound && c2_player == null);
             c2_renderer_1 = r[0];
             c2_relay_1 = rr[0];
             lastC2PreviewSurface1 = previewSurface1;
@@ -397,7 +397,7 @@ public final class MediaPlayerManager {
     void applyAudioVolume(boolean playVideoSound) {
         float volume = playVideoSound ? 1f : 0f;
         setPlayerVolume(c2_player, volume);
-        setPlayerVolume(c2_player_1, volume);
+        setPlayerVolume(c2_player_1, c2_player == null ? volume : 0f);
         if (streamBackend != null) {
             try {
                 streamBackend.setVolume(volume);

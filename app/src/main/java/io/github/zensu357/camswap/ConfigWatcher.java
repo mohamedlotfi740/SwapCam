@@ -140,7 +140,10 @@ public final class ConfigWatcher {
         String oldSourceType = config.getString(ConfigManager.KEY_MEDIA_SOURCE_TYPE, ConfigManager.MEDIA_SOURCE_LOCAL);
         String oldStreamUrl = config.getString(ConfigManager.KEY_STREAM_URL, "");
 
+        int mic=config.getInt(ConfigManager.MIC_LEVEL,60), video=config.getInt(ConfigManager.VIDEO_LEVEL,40);
         config.updateConfigFromJSON(configJson);
+        if(mic!=config.getInt(ConfigManager.MIC_LEVEL,60) || video!=config.getInt(ConfigManager.VIDEO_LEVEL,40))
+            NativeAudioHook.syncGate();
 
         // Snapshot new values
         String newVideo = config.getString(ConfigManager.KEY_SELECTED_VIDEO, "");

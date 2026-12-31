@@ -23,5 +23,10 @@ int main() {
             assert(mix16(static_cast<int16_t>(i),static_cast<int16_t>(j))==(3*i+2*j)/5);
         }
     }
-    std::cout << "Native mix: 12 checks plus exhaustive stepped range passed\n";
+    assert(mix16(10000,0,80,20)==8000);
+    assert(mix16(0,10000,80,20)==2000);
+    assert(mix16(-32768,-32768,100,100)==-32768);
+    assert(mix_float(1,1,100,100)==1);
+    assert(mix16(123,456,0,0)==0);
+    std::cout << "Native mix: 17 checks plus exhaustive stepped range passed\n";
 }

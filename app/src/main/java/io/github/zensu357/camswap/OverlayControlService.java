@@ -35,8 +35,13 @@ public class OverlayControlService extends Service {
     private FrameLayout rootView;
     private LinearLayout actionPanel;
     private android.widget.ImageView bubbleView;
-    private TextView audioButton;
-    private boolean videoAudioActive;
+    private final TextView[] routes = new TextView[3];
+    private final android.widget.SeekBar[] levels = new android.widget.SeekBar[2];
+    private final TextView[] labels = new TextView[2];
+    private static final String[] keys = {ConfigManager.MIC_LEVEL, ConfigManager.VIDEO_LEVEL};
+    private ConfigManager config() {
+        return io.github.zensu357.camswap.utils.VideoManager.getConfig();
+    }
     private WindowManager.LayoutParams layoutParams;
     private ValueAnimator snapAnimator;
     private boolean isExpanded;
@@ -97,7 +102,7 @@ public class OverlayControlService extends Service {
         contentContainer.setClipToPadding(false);
 
         actionPanel = new LinearLayout(this);
-        actionPanel.setOrientation(LinearLayout.HORIZONTAL);
+        actionPanel.setOrientation(LinearLayout.VERTICAL);
         actionPanel.setGravity(Gravity.CENTER_VERTICAL);
         int panelPaddingH = dpScaled(8);
         int panelPaddingV = dpScaled(8);
@@ -108,20 +113,63 @@ public class OverlayControlService extends Service {
             actionPanel.setElevation(dpScaled(6));
         }
 
-        actionPanel.addView(makeActionButton(getString(R.string.notif_action_next), resolveMonetColor(0xFF6650A4),
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER);
+        actionPanel.addView(tools);
+        tools.addView(makeActionButton(getString(R.string.notif_action_next), resolveMonetColor(0xFF6650A4),
                 v -> ControlActionHelper.switchVideo(this, true)));
-        actionPanel.addView(makeSpacer());
-        actionPanel.addView(makeActionButton(getString(R.string.overlay_action_rotate), resolveMonetColor(0xFF7D5260),
+        tools.addView(makeSpacer());
+        tools.addView(makeActionButton(getString(R.string.overlay_action_rotate), resolveMonetColor(0xFF7D5260),
                 v -> ControlActionHelper.rotateVideo(this)));
-        actionPanel.addView(makeSpacer());
-        videoAudioActive = ControlActionHelper.isVideoAudioState(this);
-        audioButton = makeActionButton(getString(audioStateLabelRes()), resolveMonetColor(0xFF8A5A00),
-                v -> {
-                    videoAudioActive = !videoAudioActive;
-                    ControlActionHelper.setVideoAudioState(this, videoAudioActive);
-                    updateAudioStateLabel();
-                });
-        actionPanel.addView(audioButton);
+        tools.addView(makeSpacer());
+        LinearLayout modes = new LinearLayout(this);
+        modes.setGravity(Gravity.CENTER);
+        modes.setPadding(0, dpScaled(6), 0, dpScaled(4));
+        actionPanel.addView(modes);
+        boolean ar = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        String[] names = ar ? new String[]{"المايك", "الفيديو", "الاتنين"} :
+                new String[]{"Mic", "Video", "Both"};
+        for (int i=0; i<3; i++) {
+            final int idx=i;
+            routes[i]=makeActionButton(names[i], 0xff404459, v -> {
+                config().routeCall(idx);
+                refreshMixer();
+            });
+            if (i>0) modes.addView(makeSpacer());
+            modes.addView(routes[i]);
+        }
+        for (int i=0; i<2; i++) {
+            final int idx=i;
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            labels[i]=new TextView(this);
+            labels[i].setTextSize(12);
+            labels[i].setTextColor(resolveOnAccentColor());
+            labels[i].setGravity(Gravity.CENTER);
+            labels[i].setBackground(makeActionBackground(0xff404459));
+            row.addView(labels[i],dpScaled(88),dpScaled(32));
+            android.widget.SeekBar bar = levels[i] = new android.widget.SeekBar(this);
+            bar.setMax(100);
+            bar.setContentDescription(names[i]);
+            row.addView(bar,dpScaled(148),dpScaled(44));
+            actionPanel.addView(row);
+            bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                final Runnable commit = () -> config().setInt(keys[idx],bar.getProgress());
+                public void onProgressChanged(android.widget.SeekBar b,int v,boolean user) {
+                    labels[idx].setText(names[idx]+" "+v+"%");
+                    if (user) {
+                        b.removeCallbacks(commit);
+                        b.postDelayed(commit,120);
+                    }
+                }
+                public void onStartTrackingTouch(android.widget.SeekBar b) {}
+                public void onStopTrackingTouch(android.widget.SeekBar b) {
+                    b.removeCallbacks(commit);
+                    commit.run();
+                }
+            });
+        }
+        refreshMixer();
 
         bubbleView = new android.widget.ImageView(this);
         bubbleView.setImageResource(R.drawable.ic_bubble_camera);
@@ -170,22 +218,34 @@ public class OverlayControlService extends Service {
         bubbleView = null;
     }
 
-    private int audioStateLabelRes() {
-        return videoAudioActive
-                ? R.string.overlay_action_audio_video
-                : R.string.overlay_action_audio_mic;
-    }
-
-    private void updateAudioStateLabel() {
-        if (audioButton != null) {
-            audioButton.setText(getString(audioStateLabelRes()));
+    private void refreshMixer() {
+        ConfigManager cfg=config();
+        String mode=cfg.getString(ConfigManager.KEY_MIC_HOOK_MODE,"");
+        int selected = !cfg.getBoolean(ConfigManager.KEY_PLAY_VIDEO_SOUND,false)
+                || !cfg.getBoolean(ConfigManager.KEY_ENABLE_MIC_HOOK,false) ? 0
+                : ConfigManager.MIC_MODE_VIDEO_SYNC.equals(mode) ? 1
+                : ConfigManager.MIC_MODE_VIDEO_MIX.equals(mode) ? 2 : -1;
+        for(int i=0;i<3;i++) {
+            routes[i].setSelected(i==selected);
+            routes[i].setBackground(makeActionBackground(i==selected ? 0xff00776b : 0xff404459));
+            routes[i].setTextColor(0xffffffff);
         }
+        for(int i=0;i<2;i++) {
+            int v=clamp(cfg.getInt(keys[i],i==0?60:40),0,100);
+            levels[i].setProgress(v);
+            labels[i].setTextColor(0xffffffff);
+            labels[i].setText(levels[i].getContentDescription()+" "+v+"%");
+            ((View)levels[i].getParent()).setVisibility(selected==2 ? View.VISIBLE : View.GONE);
+        }
+        if(rootView!=null && layoutParams!=null) rootView.post(() -> updateOverlayPosition(false));
     }
 
     private void toggleExpanded() {
         isExpanded = !isExpanded;
-        videoAudioActive = ControlActionHelper.isVideoAudioState(this);
-        updateAudioStateLabel();
+        if(isExpanded) {
+            config().forceReload();
+            refreshMixer();
+        }
         if (actionPanel != null) {
             actionPanel.setVisibility(isExpanded ? View.VISIBLE : View.GONE);
         }

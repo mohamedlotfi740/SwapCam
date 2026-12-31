@@ -1,7 +1,13 @@
 package io.github.zensu357.camswap.utils;
 
-/** Fixed headroom mix: 60% live microphone, 40% video. */
+/** Normalize only when the summed gains exceed unity. */
 public final class PcmMixer {
+    private static volatile int gains = (60 << 8) | 40;
+    public static int setLevels(int mic,int video) {
+        int pair=(Math.max(0,Math.min(100,mic))<<8)|Math.max(0,Math.min(100,video));
+        gains=pair;
+        return pair;
+    }
     private PcmMixer() {}
 
     public static short mono(short left, short right) {
@@ -9,12 +15,15 @@ public final class PcmMixer {
     }
 
     public static short mix16(short mic, short video) {
-        int value = (3 * (int) mic + 2 * (int) video) / 5;
+        int pair=gains, m=pair>>8, v=pair&255;
+        int value=(m*mic+v*video)/Math.max(100,m+v);
         return (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value));
     }
 
     public static float mixFloat(float mic, float video) {
-        float value = 0.6f * mic + 0.4f * video;
+        int pair=gains, m=pair>>8, v=pair&255;
+        if (!Float.isFinite(mic)) mic=0;
+        float value=(m*mic+v*video)/Math.max(100,m+v);
         return Math.max(-1f, Math.min(1f, value));
     }
 

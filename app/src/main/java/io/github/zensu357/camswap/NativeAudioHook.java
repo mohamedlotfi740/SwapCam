@@ -253,6 +253,9 @@ public class NativeAudioHook {
      * active source; in the microphone state the hook returns the untouched buffer.
      */
     public static void syncGate() {
+        ConfigManager cfg=io.github.zensu357.camswap.utils.VideoManager.getConfig();
+        int gains=io.github.zensu357.camswap.utils.PcmMixer.setLevels(
+                cfg.getInt(ConfigManager.MIC_LEVEL,60),cfg.getInt(ConfigManager.VIDEO_LEVEL,40));
         boolean on = false;
         try {
             // The clip's audio is the active source in both "replace" and "video sync" modes;
@@ -270,7 +273,7 @@ public class NativeAudioHook {
             return;
         }
         try {
-            nativeSetAudioMode(!on ? 0 : (MicrophoneHandler.isVideoMixMode() ? 2 : 1));
+            nativeSetAudioMode(!on ? 0 : (MicrophoneHandler.isVideoMixMode() ? ((gains<<8)|2) : 1));
         } catch (Throwable t) {
             LogUtil.log(TAG + " setInjectEnabled failed: " + t);
         }

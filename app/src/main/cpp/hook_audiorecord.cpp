@@ -186,7 +186,8 @@ ssize_t hooked_read(void* thiz, void* buffer, size_t size, bool blocking) {
 
     uint8_t* out = static_cast<uint8_t*>(buffer);
     size_t pos = c->pos.load(std::memory_order_relaxed);
-    const bool mix = audio_mode == 2;
+    const bool mix = (audio_mode & 255) == 2;
+    const int m = (audio_mode >> 16) & 255, v = (audio_mode >> 8) & 255;
     for (size_t i = 0; i < frames; ++i) {
         const size_t src = (pos + i) % c->frames;
         uint8_t* dst = out + i * c->frame_bytes;
@@ -199,7 +200,7 @@ ssize_t hooked_read(void* thiz, void* buffer, size_t size, bool blocking) {
                 float mic, video;
                 memcpy(&mic, dst + offset, sizeof(mic));
                 memcpy(&video, clip + offset, sizeof(video));
-                float mixed = camswap::mix_float(mic, video);
+                float mixed = camswap::mix_float(mic, video, m, v);
                 memcpy(dst + offset, &mixed, sizeof(mixed));
             }
         } else {
@@ -208,7 +209,7 @@ ssize_t hooked_read(void* thiz, void* buffer, size_t size, bool blocking) {
                 int16_t mic, video;
                 memcpy(&mic, dst + offset, sizeof(mic));
                 memcpy(&video, clip + offset, sizeof(video));
-                int16_t mixed = camswap::mix16(mic, video);
+                int16_t mixed = camswap::mix16(mic, video, m, v);
                 memcpy(dst + offset, &mixed, sizeof(mixed));
             }
         }
@@ -370,7 +371,7 @@ Java_io_github_zensu357_camswap_NativeAudioHook_nativeSetInjectEnabled(
 
 extern "C" JNIEXPORT void JNICALL
 Java_io_github_zensu357_camswap_NativeAudioHook_nativeSetAudioMode(JNIEnv*, jclass, jint mode) {
-    g_audio_mode.store(mode == 2 ? 2 : (mode == 1 ? 1 : 0), std::memory_order_relaxed);
+    g_audio_mode.store((mode & 255) == 2 ? mode : (mode == 1 ? 1 : 0), std::memory_order_relaxed);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

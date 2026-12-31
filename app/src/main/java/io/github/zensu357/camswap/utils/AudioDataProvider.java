@@ -356,7 +356,7 @@ public class AudioDataProvider {
                     pcmChannels = decodedChannels;
                     playbackPosition = 0;
                     lastSyncPositionMs = -1;
-                    accumulatedFrameOffset = 0;
+                    nextFrame = 0;
                     audioDurationMs = duration;
                     currentFilePath = filePath;
                     pcmData = decoded;
@@ -446,7 +446,7 @@ public class AudioDataProvider {
             currentFilePath = null;
             playbackPosition = 0;
             lastSyncPositionMs = -1;
-            accumulatedFrameOffset = 0;
+            nextFrame = 0;
             audioDurationMs = 0;
         }
         NativeAudioHook.clearPcm();
@@ -819,7 +819,7 @@ public class AudioDataProvider {
     // 使用累积帧偏移确保音频数据持续推进，避免重复读取产生电流声。
     // ================================================================
     private static long lastSyncPositionMs = -1;
-    private static long accumulatedFrameOffset = 0;
+    private static double nextFrame = 0;
 
     /**
      * 根据绝对时间位置获取 PCM 数据（方案 C 专用，不更新 playbackPosition）。
@@ -846,20 +846,17 @@ public class AudioDataProvider {
         short[] result = new short[targetFrameCount * targetChannels];
         double ratio = (double) pcmSampleRate / targetSampleRate;
 
-        // 帧偏移追踪：当 positionMs 与上次相同时，累积偏移量持续推进
-        if (positionMs != lastSyncPositionMs) {
-            // positionMs 变化了 — 重置累积偏移
-            lastSyncPositionMs = positionMs;
-            accumulatedFrameOffset = 0;
+        // Keep sub-frame continuity across coarse or jittery video clock updates.
+        if (srcFrameCount == 0) return result;
+        if (lastSyncPositionMs < 0 || lastSyncPositionMs != positionMs) {
+            double clock = (Math.max(0L,positionMs)*0.001*pcmSampleRate)%srcFrameCount;
+            double error = Math.abs(clock-nextFrame);
+            if(lastSyncPositionMs < 0 || Math.min(error,srcFrameCount-error)>0.18*pcmSampleRate)
+                nextFrame=clock;
+            lastSyncPositionMs=Math.max(0L,positionMs);
         }
-
-        // 将毫秒位置转换为源帧位置，加上累积偏移
-        long baseSrcFrame = (long) (positionMs / 1000.0 * pcmSampleRate);
-        long offsetInSrcFrames = (long) (accumulatedFrameOffset * ratio);
-        long startSrcFrame = (baseSrcFrame + offsetInSrcFrames) % srcFrameCount;
-
-        // 更新累积偏移（以目标帧为单位）
-        accumulatedFrameOffset += targetFrameCount;
+        double startSrcFrame=nextFrame;
+        nextFrame=(nextFrame+targetFrameCount*ratio)%srcFrameCount;
 
         for (int frame = 0; frame < targetFrameCount; frame++) {
             double srcFramePos = (startSrcFrame + frame * ratio);

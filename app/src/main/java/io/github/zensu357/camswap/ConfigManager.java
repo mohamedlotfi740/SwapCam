@@ -377,6 +377,16 @@ public class ConfigManager {
         updateConfigAndSave(config -> config.put(key, value));
     }
 
+    public static final String MIC_LEVEL = "mix_mic_pct", VIDEO_LEVEL = "mix_video_pct";
+
+    public void routeCall(int route) {
+        updateConfigAndSave(config -> {
+            config.put(KEY_PLAY_VIDEO_SOUND, route != 0);
+            config.put(KEY_ENABLE_MIC_HOOK, route != 0);
+            config.put(KEY_MIC_HOOK_MODE, route == 1 ? MIC_MODE_VIDEO_SYNC : MIC_MODE_VIDEO_MIX);
+        });
+    }
+
     public void enableLocalVideoMix() {
         updateConfigAndSave(config -> {
             config.put(KEY_ENABLE_MIC_HOOK, true);

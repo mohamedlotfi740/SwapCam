@@ -23,6 +23,14 @@ public class PcmMixerTest {
         check(Math.abs(PcmMixer.mixFloat(0.5f, 0.25f)-0.4f)<1e-6);
         check(PcmMixer.mixFloat(1f, 1f)==1f);
         check(PcmMixer.mixFloat(-1f, -1f)==-1f);
+        PcmMixer.setLevels(80,20);
+        check(PcmMixer.mix16((short)10000,(short)0)==8000);
+        check(PcmMixer.mix16((short)0,(short)10000)==2000);
+        PcmMixer.setLevels(100,100);
+        check(PcmMixer.mix16(Short.MAX_VALUE,Short.MAX_VALUE)==32767);
+        check(PcmMixer.mixFloat(1,-1)==0);
+        PcmMixer.setLevels(0,0);
+        check(PcmMixer.mix16((short)123,(short)456)==0);
         System.out.println("Java PcmMixer: " + checks + " checks passed");
     }
 }
