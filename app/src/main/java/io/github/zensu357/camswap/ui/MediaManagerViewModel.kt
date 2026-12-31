@@ -54,7 +54,7 @@ class MediaManagerViewModel(application: Application) : AndroidViewModel(applica
     val uiState: StateFlow<MediaManagerUiState> = _uiState.asStateFlow()
 
     private val mediaDir = File(android.os.Environment.getExternalStorageDirectory().absolutePath + "/DCIM/Camera1/")
-    private val configManager = ConfigManager()
+    private val configManager = io.github.zensu357.camswap.utils.VideoManager.getConfig()
 
     init {
         if (!mediaDir.exists()) {

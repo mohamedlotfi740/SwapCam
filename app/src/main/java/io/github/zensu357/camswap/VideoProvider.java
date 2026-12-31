@@ -86,7 +86,7 @@ public class VideoProvider extends ContentProvider {
         }
         String lastPathSegment = uri.getLastPathSegment();
         if (IpcContract.PATH_CONFIG.equals(lastPathSegment)) {
-            configManager.reload();
+            configManager.forceReload();
             // If configData is still empty after reload, try force reload once more
             org.json.JSONObject data = configManager.getConfigData();
             if (data == null || data.length() == 0) {

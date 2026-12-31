@@ -47,7 +47,7 @@ data class MainUiState(
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val configManager = ConfigManager()
+    private val configManager = io.github.zensu357.camswap.utils.VideoManager.getConfig()
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
@@ -130,8 +130,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMicHookMode(mode: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            configManager.setString(ConfigManager.KEY_MIC_HOOK_MODE, mode)
-            _uiState.update { it.copy(micHookMode = mode) }
+            if (mode == ConfigManager.MIC_MODE_VIDEO_MIX) {
+                configManager.enableLocalVideoMix()
+                _uiState.update { it.copy(micHookMode = mode, playVideoSound = true, enableMicHook = true) }
+            } else {
+                configManager.setString(ConfigManager.KEY_MIC_HOOK_MODE, mode)
+                _uiState.update { it.copy(micHookMode = mode) }
+            }
         }
     }
 
@@ -214,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val normalized = ((degrees % 360) + 360) % 360
         viewModelScope.launch(Dispatchers.IO) {
             configManager.setInt(ConfigManager.KEY_VIDEO_ROTATION_OFFSET, normalized)
-            configManager.sendConfigBroadcast(getApplication())
+            // Shared configuration notifies observers on save.
             _uiState.update { it.copy(rotationDegrees = normalized) }
         }
     }

@@ -173,9 +173,11 @@ public class ConfigManager {
      * 用于 ContentObserver.onChange() 等需要立即读取最新配置的场景。
      */
     public void forceReload() {
+        synchronized (configWriteLock) {
         lastReloadTime.set(0); // 重置防抖
         lastLoadedTime = 0; // 重置文件时间戳，强制重读文件
         reload();
+        }
     }
 
     private boolean reloadFromProvider() {
@@ -375,6 +377,14 @@ public class ConfigManager {
         updateConfigAndSave(config -> config.put(key, value));
     }
 
+    public void enableLocalVideoMix() {
+        updateConfigAndSave(config -> {
+            config.put(KEY_ENABLE_MIC_HOOK, true);
+            config.put(KEY_MIC_HOOK_MODE, MIC_MODE_VIDEO_MIX);
+            config.put(KEY_PLAY_VIDEO_SOUND, true);
+        });
+    }
+
     public void setBoolean(String key, boolean value) {
         updateConfigAndSave(config -> config.put(key, value));
     }
@@ -463,7 +473,7 @@ public class ConfigManager {
                     context.getContentResolver().notifyChange(IpcContract.URI_CONFIG, null);
                 } catch (Exception ignored) {
                 }
-                sendConfigBroadcast(context);
+                if (!getTargetPackages().isEmpty()) sendConfigBroadcast(context);
             }
         } catch (Exception e) {
             e.printStackTrace();

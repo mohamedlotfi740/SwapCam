@@ -12,6 +12,9 @@ public class PcmMixerTest {
         check(PcmMixer.mix16(Short.MAX_VALUE,Short.MAX_VALUE)==Short.MAX_VALUE);
         check(PcmMixer.mix16(Short.MIN_VALUE,Short.MIN_VALUE)==Short.MIN_VALUE);
         check(PcmMixer.mix16((short)-10000,(short)10000)==-2000);
+        check(PcmMixer.mono((short)0,(short)20000)==10000);
+        check(PcmMixer.mono(Short.MIN_VALUE,Short.MIN_VALUE)==Short.MIN_VALUE);
+        check(PcmMixer.mix16((short)0,PcmMixer.mono((short)0,(short)20000))==4000);
         byte[] mic = {42, 0x10,0x27, 0x00,0x00, 43};
         PcmMixer.mix16le(mic,1,new short[]{0,10000},2);
         check(mic[0]==42 && mic[5]==43);

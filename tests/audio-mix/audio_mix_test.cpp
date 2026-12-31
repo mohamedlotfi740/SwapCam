@@ -4,6 +4,9 @@
 #include <iostream>
 int main() {
     using camswap::mix16;
+    assert(camswap::mono(0,20000)==10000);
+    assert(camswap::mono(-32768,-32768)==-32768);
+    assert(mix16(0,camswap::mono(0,20000))==4000);
     using camswap::mix_float;
     assert(mix16(10000,0)==6000);
     assert(mix16(0,10000)==4000);
@@ -20,5 +23,5 @@ int main() {
             assert(mix16(static_cast<int16_t>(i),static_cast<int16_t>(j))==(3*i+2*j)/5);
         }
     }
-    std::cout << "Native mix: 9 checks plus exhaustive stepped range passed\n";
+    std::cout << "Native mix: 12 checks plus exhaustive stepped range passed\n";
 }

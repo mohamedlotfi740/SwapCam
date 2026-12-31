@@ -86,8 +86,12 @@ ConvBuffer* build_buffer(int dst_rate, int dst_channels, int dst_format) {
         const size_t i1 = (i0 + 1) % src_frames;
         for (int ch = 0; ch < dst_channels; ++ch) {
             const int sch = ch % g_src_channels;
-            const int16_t s0 = g_src[i0 * g_src_channels + sch];
-            const int16_t s1 = g_src[i1 * g_src_channels + sch];
+            int16_t s0 = g_src[i0 * g_src_channels + sch];
+            int16_t s1 = g_src[i1 * g_src_channels + sch];
+            if (dst_channels == 1 && g_src_channels == 2) {
+                s0 = camswap::mono(s0, g_src[i0 * 2 + 1]);
+                s1 = camswap::mono(s1, g_src[i1 * 2 + 1]);
+            }
             const int32_t mixed = static_cast<int32_t>(
                     static_cast<double>(s0) + (static_cast<double>(s1 - s0) * frac));
             const size_t off = f * c->frame_bytes + static_cast<size_t>(ch) * bps;

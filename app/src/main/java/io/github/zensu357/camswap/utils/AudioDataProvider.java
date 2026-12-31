@@ -794,6 +794,10 @@ public class AudioDataProvider {
                 // 线性插值
                 short s1 = pcmData[idx1];
                 short s2 = pcmData[idx2];
+                if (targetChannels == 1 && pcmChannels == 2) {
+                    s1 = PcmMixer.mono(s1, pcmData[idx1 + 1]);
+                    s2 = PcmMixer.mono(s2, pcmData[idx2 + 1]);
+                }
                 result[frame * targetChannels + ch] = (short) (s1 + (s2 - s1) * frac);
             }
         }
@@ -878,6 +882,10 @@ public class AudioDataProvider {
 
                 short s1 = pcmData[idx1];
                 short s2 = pcmData[idx2];
+                if (targetChannels == 1 && pcmChannels == 2) {
+                    s1 = PcmMixer.mono(s1, pcmData[idx1 + 1]);
+                    s2 = PcmMixer.mono(s2, pcmData[idx2 + 1]);
+                }
                 result[frame * targetChannels + ch] = (short) (s1 + (s2 - s1) * frac);
             }
         }

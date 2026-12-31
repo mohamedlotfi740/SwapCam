@@ -4,6 +4,10 @@ package io.github.zensu357.camswap.utils;
 public final class PcmMixer {
     private PcmMixer() {}
 
+    public static short mono(short left, short right) {
+        return (short) (((int) left + right) / 2);
+    }
+
     public static short mix16(short mic, short video) {
         int value = (3 * (int) mic + 2 * (int) video) / 5;
         return (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, value));

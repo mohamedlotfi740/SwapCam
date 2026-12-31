@@ -92,7 +92,7 @@ public class VideoManager {
 
         // 1. First check if we have a cached private video file in app's private filesDir
         File privateFile = new File(toast_content.getFilesDir(), "vcam_private.mp4");
-        if (privateFile.exists() && privateFile.length() > 0 && privateFile.canRead()) {
+        if (getConfig().getBoolean(ConfigManager.KEY_FORCE_PRIVATE_DIR, false) && privateFile.exists() && privateFile.length() > 0 && privateFile.canRead()) {
             try {
                 return ParcelFileDescriptor.open(privateFile, ParcelFileDescriptor.MODE_READ_ONLY);
             } catch (Exception e) {
@@ -132,6 +132,11 @@ public class VideoManager {
             }
         } catch (Exception ignored) {}
 
+        // Binder-only delivery when neither provider nor direct access is available.
+        if (privateFile.isFile() && privateFile.length() > 0) {
+            try { return ParcelFileDescriptor.open(privateFile, ParcelFileDescriptor.MODE_READ_ONLY); }
+            catch (Exception ignored) {}
+        }
         return null;
     }
 

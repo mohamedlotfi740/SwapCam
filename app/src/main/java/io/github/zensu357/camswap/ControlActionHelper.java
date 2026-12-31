@@ -26,8 +26,7 @@ public final class ControlActionHelper {
     }
 
     public static int rotateVideo(Context context) {
-        ConfigManager configManager = new ConfigManager();
-        configManager.setContext(context);
+        ConfigManager configManager = VideoManager.getConfig();
         configManager.forceReload();
         int rotation = (configManager.getInt(ConfigManager.KEY_VIDEO_ROTATION_OFFSET, 0) + 90) % 360;
         configManager.setInt(ConfigManager.KEY_VIDEO_ROTATION_OFFSET, rotation);
@@ -36,8 +35,7 @@ public final class ControlActionHelper {
 
     /** True when the clip's own audio is played out loud. */
     public static boolean isVideoAudioState(Context context) {
-        ConfigManager configManager = new ConfigManager();
-        configManager.setContext(context);
+        ConfigManager configManager = VideoManager.getConfig();
         configManager.forceReload();
         return configManager.getBoolean(ConfigManager.KEY_PLAY_VIDEO_SOUND, false);
     }
@@ -47,21 +45,18 @@ public final class ControlActionHelper {
      * The value written here is the state; nothing is read back, so the caller can trust it.
      */
     public static void setVideoAudioState(Context context, boolean videoAudio) {
-        ConfigManager configManager = new ConfigManager();
-        configManager.setContext(context);
+        ConfigManager configManager = VideoManager.getConfig();
         configManager.setBoolean(ConfigManager.KEY_PLAY_VIDEO_SOUND, videoAudio);
-        configManager.sendConfigBroadcast(context);
+        // The shared manager already notifies observers when saving.
     }
 
     public static void setOverlayEnabled(Context context, boolean enabled) {
-        ConfigManager configManager = new ConfigManager();
-        configManager.setContext(context);
+        ConfigManager configManager = VideoManager.getConfig();
         configManager.setBoolean(ConfigManager.KEY_OVERLAY_CONTROL_ENABLED, enabled);
     }
 
     private static boolean fallbackSwitchVideo(Context context, boolean next) {
-        ConfigManager configManager = new ConfigManager();
-        configManager.setContext(context);
+        ConfigManager configManager = VideoManager.getConfig();
         File[] files = VideoManager.listVideoFiles(new File(ConfigManager.DEFAULT_CONFIG_DIR));
         if (files == null || files.length == 0) {
             return false;

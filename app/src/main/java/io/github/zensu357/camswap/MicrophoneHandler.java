@@ -53,6 +53,7 @@ public class MicrophoneHandler implements ICameraHandler {
     // 异步加载标记：使用 AtomicBoolean 防止竞态条件导致重复提交加载任务
     private static final AtomicBoolean asyncLoadingInProgress = new AtomicBoolean(false);
     private static final AtomicReference<String> pendingAudioSource = new AtomicReference<>();
+    private static volatile String lastClipNotice;
     private static volatile String failedAudioSource;
     private static volatile long failedAudioAtMs;
 
@@ -259,6 +260,14 @@ public class MicrophoneHandler implements ICameraHandler {
                         } else {
                             failedAudioSource = source;
                             failedAudioAtMs = SystemClock.elapsedRealtime();
+                        }
+                        if (source.equals(desiredAudioSource()) && isVideoMixMode()) {
+                            String notice = source + ":" + ready;
+                            if (!notice.equals(lastClipNotice)) {
+                                lastClipNotice = notice;
+                                VideoManager.showToast(ready ? "صوت الفيديو جاهز للمزج مع المايك"
+                                        : "تعذّر قراءة صوت الفيديو. جرّب فيديو MP4 بصوت AAC");
+                            }
                         }
                         LogUtil.log(TAG + " Local audio ready=" + ready);
                     } catch (Exception e) {
